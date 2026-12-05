@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Takeover! A Driving PVT</title>
+<style>
+  :root {
+    --bg: #0b0f17; --panel: #131a26; --line: #243045; --ink: #e8edf5; --muted: #8b97ab;
+    --ok: #3ddc97; --warn: #ffb020; --bad: #ff4d5e; --vis: #4da3ff; --aud: #c08cff; --av: #ffb020;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, "Noto Sans TC", sans-serif; overflow: hidden; }
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .screen { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 16px; }
+  .screen.on { display: flex; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 28px 32px;
+    max-width: 760px; width: 100%; max-height: 96vh; overflow: auto; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  h1 { margin: 0 0 4px; font-size: 32px; letter-spacing: .5px; }
+  h1 span { color: var(--bad); }
+  h2 { margin: 18px 0 8px; font-size: 18px; }
+  p, li { color: #c9d2e0; line-height: 1.55; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 14px 0; }
+  label { font-size: 13px; color: var(--muted); display: block; margin-bottom: 4px; }
+  input, select { width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: #0e1420; color: var(--ink); font-size: 15px; }
+  button { cursor: pointer; border: 0; border-radius: 10px; padding: 12px 22px; font-size: 16px; font-weight: 600; }
+  .primary { background: var(--ok); color: #05240f; }
+  .ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+  kbd { background: #0e1420; border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; font-size: 13px; }
+
+  /* HUD */
+  #hud { position: fixed; left: 0; right: 0; top: 0; display: none; justify-content: space-between; align-items: center;
+    padding: 12px 18px; font-size: 14px; color: var(--muted); pointer-events: none; }
+  #hud.on { display: flex; }
+  .pill { background: rgba(19,26,38,.85); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; }
+  #autopilot { color: var(--ok); font-weight: 600; }
+  #progress { position: fixed; left: 0; top: 0; height: 3px; background: var(--ok); width: 0; display: none; }
+
+  /* Takeover request: appears instantly (no transition) so stimulus onset is unambiguous */
+  #tor { position: fixed; inset: 0; display: none; pointer-events: none; border: 14px solid var(--bad); }
+  #tor.on { display: block; }
+  #torBox { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); text-align: center;
+    background: rgba(40, 0, 6, .92); border: 3px solid var(--bad); border-radius: 16px; padding: 18px 40px; }
+  #torTitle { font-size: 44px; font-weight: 800; color: #fff; letter-spacing: 2px; }
+  #torCounter { font-size: 64px; font-weight: 800; color: #ffe14d; font-variant-numeric: tabular-nums; }
+  #torHint { color: #ffc2c8; font-size: 15px; }
+
+  #feedback { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); display: none;
+    text-align: center; padding: 14px 32px; border-radius: 14px; background: rgba(19,26,38,.92); border: 2px solid var(--line); }
+  #feedback.on { display: block; }
+  #fbBig { font-size: 40px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  #fbSmall { font-size: 16px; color: var(--muted); }
+
+  #touchZone { position: fixed; inset: 0; display: none; }
+  #touchZone.on { display: block; }
+
+  /* Summary */
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6px 0 4px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  th { color: var(--muted); font-weight: 600; }
+  .note { font-size: 12.5px; color: var(--muted); }
+  #verdict { border-radius: 10px; padding: 12px 14px; margin: 12px 0; font-weight: 600; }
+  canvas#chart { width: 100%; height: 220px; background: #0e1420; border: 1px solid var(--line); border-radius: 10px; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="progress"></div>
+
+<div id="hud">
+  <div class="pill"><span id="autopilot">● AUTOPILOT ENGAGED</span></div>
+  <div class="pill">Safety score <b id="score">100</b> · Streak <b id="streak">0</b></div>
+  <div class="pill">Time left <b id="timeLeft">3:00</b></div>
+</div>
+
+<div id="tor"><div id="torBox">
+  <div id="torTitle">⚠ TAKE OVER</div>
+  <div id="torCounter">0</div>
+  <div id="torHint">Press SPACE / tap to grab the wheel</div>
+</div></div>
+
+<div id="feedback"><div id="fbBig"></div><div id="fbSmall"></div></div>
+<div id="touchZone"></div>
+
+<!-- Start screen -->
+<div class="screen on" id="startScreen"><div class="card">
+  <h1>Take<span>over!</span></h1>
+  <p class="sub">A driving-themed Psychomotor Vigilance Test (PVT) with multimodal takeover requests.</p>
+  <p>You are the safety driver of a self-driving car on a long night highway. The autopilot is in control,
+    but at <b>random moments</b> it will issue a <b>TAKEOVER REQUEST</b>, which may be a red visual alert, an alarm sound, or both.</p>
+  <ul>
+    <li>Press <kbd>Space</kbd> (or tap anywhere on the screen) <b>as fast as you can</b> when a request appears.</li>
+    <li>Do <b>not</b> press before the request; that counts as a <b>false start</b>.</li>
+    <li>Responses slower than 500 ms are <b>lapses</b> and cause a lane departure.</li>
+  </ul>
+  <div class="grid">
+    <div><label for="pid">Participant ID</label><input id="pid" value="P01"></div>
+    <div><label for="dur">Duration (s; assignment needs ≥ 180)</label><input id="dur" type="number" min="30" value="180"></div>
+    <div><label for="mode">Takeover modality</label>
+      <select id="mode">
+        <option value="mixed" selected>Mixed (visual / audio / both)</option>
+        <option value="visual">Visual only (classic PVT)</option>
+        <option value="audio">Audio only</option>
+        <option value="av">Audio + visual</option>
+      </select></div>
+    <div><label for="isiMin">Random delay (ms): min / max</label>
+      <div style="display:flex;gap:8px"><input id="isiMin" type="number" value="1000"><input id="isiMax" type="number" value="3000"></div></div>
+  </div>
+  <p class="note">Use headphones or speakers for audio trials. Sit comfortably, keep one finger on the space bar.</p>
+  <div class="row"><button class="primary" id="startBtn">Start driving</button></div>
+</div></div>
+
+<!-- Summary screen -->
+<div class="screen" id="summaryScreen"><div class="card">
+  <h1>Trip report</h1>
+  <p class="sub" id="sumSub"></p>
+  <div id="verdict"></div>
+
+  <h2>Seven standard PVT metrics</h2>
+  <table id="metricsTable"></table>
+
+  <h2>Trial statistics</h2>
+  <table id="basicTable"></table>
+
+  <h2>Reaction time across the trip</h2>
+  <canvas id="chart"></canvas>
+  <div class="legend">
+    <span><i class="dot" style="background:var(--vis)"></i>Visual</span>
+    <span><i class="dot" style="background:var(--aud)"></i>Audio</span>
+    <span><i class="dot" style="background:var(--av)"></i>Audio + visual</span>
+    <span><i class="dot" style="background:var(--bad)"></i>False start</span>
+    <span>dashed line = 500 ms lapse threshold</span>
+  </div>
+
+  <h2>By modality</h2>
+  <table id="modalityTable"></table>
+  <p class="note">1/RT = 1000 / RT(ms), in 1/s. Lapse threshold RT ≥ 500 ms; false start RT &lt; 100 ms or a press before the request.
+    Lapses transformed as √x + √(x+1).</p>
+
+  <div class="row">
+    <button class="primary" id="csvBtn">Download trial log (CSV)</button>
+    <button class="ghost" id="againBtn">Drive again</button>
+  </div>
+</div></div>
+
+<script>
+"use strict";
+/* ============================================================
+   Configuration
+   ============================================================ */
+const FALSE_START_MS = 100;   // RT < 100 ms counts as a false start (anticipation)
+const LAPSE_MS = 500;         // RT >= 500 ms counts as a lapse
+const TIMEOUT_MS = 10000;     // no response within 10 s -> timeout (counted as a lapse)
+const FEEDBACK_MS = 1000;     // feedback shown after each response
+
+const $ = id => document.getElementById(id);
+const cfg = { pid: "P01", durationMs: 180000, mode: "mixed", isiMin: 1000, isiMax: 3000 };
+
+/* ============================================================
+   Session state
+   ============================================================ */
+let state = "idle";            // idle | wait | stim | feedback | done
+let trials = [];               // trial log
+let sessionStart = 0;
+let isiTimer = null, fbTimer = null;
+let isiStart = 0, isiPlanned = 0;
+let onsetPending = false, onset = 0;
+let current = null;            // trial in progress
+let modalityBag = [];
+let score = 100, streak = 0;
+let audioCtx = null, alarm = null;
+let laneOffset = 0, laneTarget = 0, shake = 0;
+
+/* ============================================================
+   Audio: takeover alarm (Web Audio, created on the start click)
+   ============================================================ */
+function initAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+}
+function startAlarm() {
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  const lfo = audioCtx.createOscillator();
+  const lfoGain = audioCtx.createGain();
+  osc.type = "square"; osc.frequency.value = 1000;
+  lfo.type = "square"; lfo.frequency.value = 8;       // pulsing alarm
+  gain.gain.value = 0.12; lfoGain.gain.value = 0.12;   // gain swings 0 - 0.24
+  lfo.connect(lfoGain).connect(gain.gain);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(t); lfo.start(t);
+  alarm = { osc, lfo };
+}
+function stopAlarm() {
+  if (!alarm) return;
+  try { alarm.osc.stop(); alarm.lfo.stop(); } catch (e) {}
+  alarm = null;
+}
+
+/* ============================================================
+   Trial flow
+   ============================================================ */
+function nextModality() {
+  if (cfg.mode !== "mixed") return cfg.mode;
+  if (modalityBag.length === 0) {               // balanced, shuffled blocks of 3
+    modalityBag = ["visual", "audio", "av"];
+    for (let i = modalityBag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [modalityBag[i], modalityBag[j]] = [modalityBag[j], modalityBag[i]];
+    }
+  }
+  return modalityBag.pop();
+}
+
+function startWait() {
+  if (performance.now() - sessionStart >= cfg.durationMs) return endSession();
+  state = "wait";
+  $("autopilot").textContent = "● AUTOPILOT ENGAGED";
+  $("autopilot").style.color = "var(--ok)";
+  isiPlanned = cfg.isiMin + Math.random() * (cfg.isiMax - cfg.isiMin);   // uniform random ISI
+  isiStart = performance.now();
+  current = { modality: nextModality(), isi: Math.round(isiPlanned) };
+  isiTimer = setTimeout(() => { onsetPending = true; }, isiPlanned);    // onset drawn on next frame
+}
+
+function presentStimulus(now) {
+  // Called inside requestAnimationFrame so the stimulus and its timestamp share the same frame.
+  onsetPending = false;
+  state = "stim";
+  onset = now;
+  if (current.modality !== "audio") $("tor").classList.add("on");
+  if (current.modality !== "visual") startAlarm();
+  $("autopilot").textContent = "● TAKEOVER REQUESTED";
+  $("autopilot").style.color = "var(--bad)";
+  current.timeout = setTimeout(() => respond(onset + TIMEOUT_MS, true), TIMEOUT_MS);
+}
+
+function respond(t, isTimeout = false) {
+  if (state === "wait") {                       // pressed before any request = false start
+    clearTimeout(isiTimer);
+    onsetPending = false;
+    logTrial({ type: "false_start", rt: Math.round(t - isiStart - isiPlanned), note: "pressed before request" });
+    score = Math.max(0, score - 5); streak = 0;
+    showFeedback("Too early!", "False start: wait for the request", "var(--bad)");
+    return;
+  }
+  if (state !== "stim") return;
+  clearTimeout(current.timeout);
+  stopAlarm();
+  $("tor").classList.remove("on");
+  const rt = t - onset;
+  if (isTimeout) {
+    logTrial({ type: "lapse", rt: TIMEOUT_MS, note: "timeout" });
+    score = Math.max(0, score - 10); streak = 0; laneTarget = 1; shake = 1;
+    showFeedback("NO RESPONSE", "Lane departure!", "var(--bad)");
+  } else if (rt < FALSE_START_MS) {
+    logTrial({ type: "false_start", rt: Math.round(rt), note: "anticipation (<100 ms)" });
+    score = Math.max(0, score - 5); streak = 0;
+    showFeedback(Math.round(rt) + " ms", "Too fast to be real: counted as a false start", "var(--bad)");
+  } else if (rt >= LAPSE_MS) {
+    logTrial({ type: "lapse", rt: Math.round(rt) });
+    score = Math.max(0, score - 10); streak = 0; laneTarget = 0.8; shake = 0.7;
+    showFeedback(Math.round(rt) + " ms", "Lapse: the car drifted out of lane", "var(--warn)");
+  } else {
+    logTrial({ type: "valid", rt: Math.round(rt) });
+    streak++;
+    if (rt < 300) score = Math.min(100, score + 1);
+    showFeedback(Math.round(rt) + " ms", streak >= 3 ? `Safe takeover · streak ×${streak}` : "Safe takeover", "var(--ok)");
+  }
+}
+
+function logTrial(extra) {
+  trials.push({
+    trial: trials.length + 1,
+    modality: current.modality,
+    isi_ms: current.isi,
+    session_time_ms: Math.round(performance.now() - sessionStart),
+    ...extra
+  });
+}
+
+function showFeedback(big, small, color) {
+  state = "feedback";
+  $("autopilot").textContent = "● DRIVER IN CONTROL";
+  $("autopilot").style.color = "var(--warn)";
+  $("fbBig").textContent = big; $("fbBig").style.color = color;
+  $("fbSmall").textContent = small;
+  $("feedback").classList.add("on");
+  $("score").textContent = score; $("streak").textContent = streak;
+  fbTimer = setTimeout(() => {
+    $("feedback").classList.remove("on");
+    laneTarget = 0;
+    startWait();
+  }, FEEDBACK_MS);
+}
+
+/* ============================================================
+   Input: keyboard space bar or tap anywhere (whole screen = target, so movement time ≈ 0)
+   event.timeStamp shares the performance.now() clock in modern browsers.
+   ============================================================ */
+document.addEventListener("keydown", e => {
+  if (e.code !== "Space" || e.repeat) return;
+  if (state === "wait" || state === "stim") { e.preventDefault(); respond(e.timeStamp); }
+});
+$("touchZone").addEventListener("pointerdown", e => {
+  if (state === "wait" || state === "stim") { e.preventDefault(); respond(e.timeStamp); }
+});
+
+/* ============================================================
+   Session start / end
+   ============================================================ */
+$("startBtn").addEventListener("click", () => {
+  cfg.pid = $("pid").value.trim() || "P01";
+  cfg.durationMs = Math.max(30, Number($("dur").value) || 180) * 1000;
+  cfg.mode = $("mode").value;
+  cfg.isiMin = Math.max(0, Number($("isiMin").value) || 1000);
+  cfg.isiMax = Math.max(cfg.isiMin + 1, Number($("isiMax").value) || 3000);
+  initAudio();
+  trials = []; score = 100; streak = 0; modalityBag = [];
+  $("score").textContent = score; $("streak").textContent = streak;
+  $("startScreen").classList.remove("on");
+  $("hud").classList.add("on"); $("touchZone").classList.add("on");
+  $("progress").style.display = "block";
+  sessionStart = performance.now();
+  document.activeElement.blur();
+  startWait();
+});
+
+function endSession() {
+  state = "done";
+  clearTimeout(isiTimer); clearTimeout(fbTimer); stopAlarm();
+  $("tor").classList.remove("on"); $("feedback").classList.remove("on");
+  $("hud").classList.remove("on"); $("touchZone").classList.remove("on");
+  $("progress").style.display = "none";
+  showSummary();
+}
+
+$("againBtn").addEventListener("click", () => {
+  $("summaryScreen").classList.remove("on");
+  $("startScreen").classList.add("on");
+  state = "idle";
+});
+
+/* ============================================================
+   Metrics (same definitions as the lecture / Task 1 script)
+   ============================================================ */
+function mean(a) { return a.length ? a.reduce((s, x) => s + x, 0) / a.length : NaN; }
+function percentile(a, p) {                         // linear interpolation, same as numpy default
+  if (!a.length) return NaN;
+  const s = [...a].sort((x, y) => x - y), idx = (s.length - 1) * p / 100;
+  const lo = Math.floor(idx), hi = Math.ceil(idx);
+  return s[lo] + (s[hi] - s[lo]) * (idx - lo);
+}
+function computeMetrics(list) {
+  const fs = list.filter(t => t.type === "false_start");
+  const timeouts = list.filter(t => t.note === "timeout");
+  const responded = list.filter(t => t.type !== "false_start" && t.note !== "timeout");
+  const rts = responded.map(t => t.rt);
+  const lapses = list.filter(t => t.type === "lapse").length;
+  const valid = list.filter(t => t.type === "valid").length;
+  const validStimuli = responded.length + timeouts.length;
+  const recip = rts.map(r => 1000 / r);
+  const sorted = [...rts].sort((a, b) => a - b);
+  const k = Math.max(1, Math.round(0.1 * sorted.length));
+  return {
+    total: list.length, valid, falseStarts: fs.length, lapses, validStimuli,
+    meanRecip: mean(recip),
+    meanRecip500: mean(rts.filter(r => r < LAPSE_MS).map(r => 1000 / r)),
+    variability: percentile(recip, 90) - percentile(recip, 10),
+    fastest10: mean(sorted.slice(0, k).map(r => 1000 / r)),
+    slowest10: mean(sorted.slice(-k).map(r => 1000 / r)),
+    lapsesT: Math.sqrt(lapses) + Math.sqrt(lapses + 1),
+    falseRT: validStimuli ? 100 * fs.length / validStimuli : NaN,
+    meanRT: mean(rts), medianRT: percentile(rts, 50), k
+  };
+}
+const f3 = x => Number.isFinite(x) ? x.toFixed(3) : "–";
+const f1 = x => Number.isFinite(x) ? x.toFixed(1) : "–";
+
+function showSummary() {
+  const m = computeMetrics(trials);
+  const mins = (cfg.durationMs / 60000).toFixed(1);
+  $("sumSub").textContent = `Participant ${cfg.pid} · ${mins} min · modality: ${cfg.mode} · random delay ${cfg.isiMin}–${cfg.isiMax} ms`;
+
+  const v = $("verdict");
+  if (m.lapses >= 5 || m.falseRT > 10) {
+    v.textContent = "⚠ Vigilance is dropping: many lapses or false starts. Take a 10-minute break before driving on.";
+    v.style.background = "rgba(255,77,94,.15)"; v.style.color = "var(--bad)";
+  } else if (m.lapses >= 2) {
+    v.textContent = "△ Some attention drops detected. Consider a short break soon.";
+    v.style.background = "rgba(255,176,32,.15)"; v.style.color = "var(--warn)";
+  } else {
+    v.textContent = "✓ Alert and ready: takeovers were fast and consistent.";
+    v.style.background = "rgba(61,220,151,.12)"; v.style.color = "var(--ok)";
+  }
+
+  $("metricsTable").innerHTML = `
+    <tr><th>Metric</th><th>Definition</th><th style="text-align:right">Value</th></tr>
+    <tr><td>1/RT</td><td>Mean reciprocal RT (1/s)</td><td class="num">${f3(m.meanRecip)}</td></tr>
+    <tr><td>1/RT500</td><td>Mean reciprocal RT without lapses (1/s)</td><td class="num">${f3(m.meanRecip500)}</td></tr>
+    <tr><td>1/RT variability</td><td>10th–90th percentile range of 1/RT (1/s)</td><td class="num">${f3(m.variability)}</td></tr>
+    <tr><td>Fastest 10%</td><td>Mean 1/RT of fastest 10% RTs (1/s)</td><td class="num">${f3(m.fastest10)}</td></tr>
+    <tr><td>Slowest 10%</td><td>Mean 1/RT of slowest 10% RTs (1/s)</td><td class="num">${f3(m.slowest10)}</td></tr>
+    <tr><td>Lapses</td><td>RT ≥ 500 ms, √x+√(x+1) (raw count ${m.lapses})</td><td class="num">${f3(m.lapsesT)}</td></tr>
+    <tr><td>False RT</td><td>False responses / valid stimuli (%)</td><td class="num">${f1(m.falseRT)}%</td></tr>`;
+
+  $("basicTable").innerHTML = `
+    <tr><th>Item</th><th style="text-align:right">Count</th></tr>
+    <tr><td>Total trials</td><td class="num">${m.total}</td></tr>
+    <tr><td>Valid trials (100 ≤ RT &lt; 500 ms)</td><td class="num">${m.valid}</td></tr>
+    <tr><td>False starts (RT &lt; 100 ms or early press)</td><td class="num">${m.falseStarts}</td></tr>
+    <tr><td>Lapses (RT ≥ 500 ms, incl. timeouts)</td><td class="num">${m.lapses}</td></tr>
+    <tr><td>Mean RT / Median RT (ms, reference)</td><td class="num">${f1(m.meanRT)} / ${f1(m.medianRT)}</td></tr>`;
+
+  const rows = ["visual", "audio", "av"].map(mod => {
+    const sub = trials.filter(t => t.modality === mod);
+    if (!sub.length) return "";
+    const s = computeMetrics(sub);
+    const name = { visual: "Visual", audio: "Audio", av: "Audio + visual" }[mod];
+    return `<tr><td>${name}</td><td class="num">${sub.length}</td><td class="num">${f1(s.meanRT)}</td>
+      <td class="num">${f3(s.meanRecip)}</td><td class="num">${s.lapses}</td><td class="num">${s.falseStarts}</td></tr>`;
+  }).join("");
+  $("modalityTable").innerHTML = `<tr><th>Modality</th><th style="text-align:right">Trials</th>
+    <th style="text-align:right">Mean RT (ms)</th><th style="text-align:right">1/RT</th>
+    <th style="text-align:right">Lapses</th><th style="text-align:right">False starts</th></tr>` + rows;
+
+  $("summaryScreen").classList.add("on");
+  drawChart();
+}
+
+function drawChart() {
+  const c = $("chart"), dpr = window.devicePixelRatio || 1;
+  const W = c.clientWidth, H = c.clientHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr);
+  const L = 44, R = 12, T = 12, B = 26, maxRT = 1000;
+  const x = i => L + (trials.length <= 1 ? 0 : i * (W - L - R) / (trials.length - 1));
+  const y = rt => T + (1 - Math.min(rt, maxRT) / maxRT) * (H - T - B);
+  g.font = "11px system-ui"; g.fillStyle = "#8b97ab"; g.strokeStyle = "#243045";
+  for (let v = 0; v <= maxRT; v += 250) {
+    g.beginPath(); g.moveTo(L, y(v)); g.lineTo(W - R, y(v)); g.stroke();
+    g.fillText(v + (v === maxRT ? "+" : ""), 6, y(v) + 4);
+  }
+  g.fillText("trial →", W - 52, H - 8);
+  g.setLineDash([5, 4]); g.strokeStyle = "#ff4d5e";
+  g.beginPath(); g.moveTo(L, y(LAPSE_MS)); g.lineTo(W - R, y(LAPSE_MS)); g.stroke(); g.setLineDash([]);
+  const col = { visual: "#4da3ff", audio: "#c08cff", av: "#ffb020" };
+  trials.forEach((t, i) => {
+    if (t.type === "false_start") {
+      g.strokeStyle = "#ff4d5e"; g.lineWidth = 2; const px = x(i), py = H - B - 6;
+      g.beginPath(); g.moveTo(px - 4, py - 4); g.lineTo(px + 4, py + 4); g.moveTo(px + 4, py - 4); g.lineTo(px - 4, py + 4); g.stroke();
+      g.lineWidth = 1;
+    } else {
+      g.fillStyle = col[t.modality]; g.beginPath(); g.arc(x(i), y(t.rt), 4, 0, Math.PI * 2); g.fill();
+    }
+  });
+}
+
+/* CSV export of the full trial log */
+$("csvBtn").addEventListener("click", () => {
+  const head = "participant,trial,modality,isi_ms,session_time_ms,type,rt_ms,note";
+  const lines = trials.map(t => [cfg.pid, t.trial, t.modality, t.isi_ms, t.session_time_ms, t.type, t.rt, t.note || ""].join(","));
+  const blob = new Blob([head + "\n" + lines.join("\n")], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `takeover_${cfg.pid}_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.csv`;
+  a.click();
+});
+
+/* ============================================================
+   Driving scene (canvas) + frame loop. Stimulus onset happens here.
+   ============================================================ */
+const scene = $("scene"), ctx = scene.getContext("2d");
+function resize() { scene.width = innerWidth * (devicePixelRatio || 1); scene.height = innerHeight * (devicePixelRatio || 1); }
+addEventListener("resize", resize); resize();
+let roadPhase = 0, lastFrame = performance.now();
+
+function drawScene(now) {
+  const dpr = devicePixelRatio || 1, W = scene.width / dpr, H = scene.height / dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const dt = Math.min(50, now - lastFrame); lastFrame = now;
+  roadPhase = (roadPhase + dt * 0.0016) % 1;
+  laneOffset += (laneTarget - laneOffset) * 0.06;
+  shake *= 0.92;
+  const sx = (Math.random() - 0.5) * 14 * shake, horizon = H * 0.42;
+
+  const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+  sky.addColorStop(0, "#05070d"); sky.addColorStop(1, "#141c33");
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
+  ctx.fillStyle = "#070a10"; ctx.fillRect(0, horizon, W, H - horizon);
+
+  const cx = W / 2 - laneOffset * W * 0.22 + sx;
+  const roadTop = W * 0.02, roadBot = W * 0.9;
+  ctx.fillStyle = "#1a1f2b";
+  ctx.beginPath(); ctx.moveTo(cx - roadTop, horizon); ctx.lineTo(cx + roadTop, horizon);
+  ctx.lineTo(cx + roadBot / 2 + W * 0.1, H); ctx.lineTo(cx - roadBot / 2 - W * 0.1, H); ctx.closePath(); ctx.fill();
+
+  ctx.strokeStyle = "#c9cfdb"; ctx.lineWidth = 3;            // road edges
+  [-1, 1].forEach(s => { ctx.beginPath(); ctx.moveTo(cx + s * roadTop, horizon); ctx.lineTo(cx + s * (roadBot / 2 + W * 0.1), H); ctx.stroke(); });
+
+  for (let i = 0; i < 14; i++) {                               // moving lane dashes
+    const z1 = ((i + roadPhase) / 14), z2 = z1 + 0.035;
+    const p1 = z1 * z1, p2 = Math.min(1, z2 * z2);
+    const y1 = horizon + p1 * (H - horizon), y2 = horizon + p2 * (H - horizon);
+    [-1, 1].forEach(s => {
+      const xw1 = cx + s * (roadTop / 3 + p1 * roadBot / 6), xw2 = cx + s * (roadTop / 3 + p2 * roadBot / 6);
+      ctx.strokeStyle = "rgba(255, 214, 102, .75)"; ctx.lineWidth = 1 + p1 * 6;
+      ctx.beginPath(); ctx.moveTo(xw1, y1); ctx.lineTo(xw2, y2); ctx.stroke();
+    });
+  }
+  ctx.fillStyle = "#0d1018";                                   // car hood
+  ctx.beginPath(); ctx.moveTo(W * 0.18 + sx, H); ctx.quadraticCurveTo(W / 2 + sx, H * 0.8, W * 0.82 + sx, H); ctx.fill();
+
+  // Takeover counter, like the classic PVT millisecond counter
+  if (state === "stim" && current.modality !== "audio") $("torCounter").textContent = Math.round(now - onset);
+  if (state !== "idle" && state !== "done") {
+    const elapsed = now - sessionStart, left = Math.max(0, cfg.durationMs - elapsed);
+    $("progress").style.width = (100 * Math.min(1, elapsed / cfg.durationMs)) + "%";
+    $("timeLeft").textContent = `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, "0")}`;
+  }
+}
+
+function frame(now) {
+  if (onsetPending && state === "wait") {
+    presentStimulus(performance.now());
+    $("torCounter").textContent = "0";
+  }
+  drawScene(now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* For automated testing only */
+window.__takeover = { get trials() { return trials; }, get state() { return state; }, computeMetrics, cfg };
+</script>
+</body>
+</html>
