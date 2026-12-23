@@ -1,0 +1,865 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Takeover! A Driving PVT</title>
+<style>
+  :root {
+    --bg: #0b0f17; --panel: #131a26; --line: #243045; --ink: #e8edf5; --muted: #8b97ab;
+    --ok: #3ddc97; --warn: #ffb020; --bad: #ff4d5e; --vis: #4da3ff; --aud: #c08cff; --av: #ffb020;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, "Noto Sans TC", sans-serif; overflow: hidden; }
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .screen { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 16px; }
+  .screen.on { display: flex; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 28px 32px;
+    max-width: 760px; width: 100%; max-height: 96vh; overflow: auto; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  h1 { margin: 0 0 4px; font-size: 32px; letter-spacing: .5px; }
+  h1 span { color: var(--bad); }
+  h2 { margin: 18px 0 8px; font-size: 18px; }
+  p, li { color: #c9d2e0; line-height: 1.55; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 14px 0; }
+  label { font-size: 13px; color: var(--muted); display: block; margin-bottom: 4px; }
+  input, select { width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: #0e1420; color: var(--ink); font-size: 15px; }
+  button { cursor: pointer; border: 0; border-radius: 10px; padding: 12px 22px; font-size: 16px; font-weight: 600; }
+  .primary { background: var(--ok); color: #05240f; }
+  .ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+  kbd { background: #0e1420; border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; font-size: 13px; }
+
+  /* HUD */
+  #hud { position: fixed; left: 0; right: 0; top: 0; display: none; justify-content: space-between; align-items: center;
+    padding: 12px 18px; font-size: 14px; color: var(--muted); pointer-events: none; }
+  #hud.on { display: flex; }
+  .pill { background: rgba(19,26,38,.85); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; }
+  #autopilot { color: var(--ok); font-weight: 600; }
+  #progress { position: fixed; left: 0; top: 0; height: 3px; background: var(--ok); width: 0; display: none; }
+
+  /* Takeover request: appears instantly (no transition) so stimulus onset is unambiguous */
+  #tor { position: fixed; inset: 0; display: none; pointer-events: none; border: 14px solid var(--bad); }
+  #tor.on { display: block; }
+  #torBox { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); text-align: center;
+    background: rgba(40, 0, 6, .92); border: 3px solid var(--bad); border-radius: 16px; padding: 18px 40px; }
+  #torTitle { font-size: 44px; font-weight: 800; color: #fff; letter-spacing: 2px; }
+  #torCounter { font-size: 64px; font-weight: 800; color: #ffe14d; font-variant-numeric: tabular-nums; }
+  #torHint { color: #ffc2c8; font-size: 15px; }
+
+  #feedback { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); display: none;
+    text-align: center; padding: 14px 32px; border-radius: 14px; background: rgba(19,26,38,.92); border: 2px solid var(--line); }
+  #feedback.on { display: block; }
+  #fbBig { font-size: 40px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  #fbSmall { font-size: 16px; color: var(--muted); }
+
+  #touchZone { position: fixed; inset: 0; display: none; }
+  #touchZone.on { display: block; }
+
+  /* Summary */
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6px 0 4px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  th { color: var(--muted); font-weight: 600; }
+  .note { font-size: 12.5px; color: var(--muted); }
+  #verdict { border-radius: 10px; padding: 12px 14px; margin: 12px 0; font-weight: 600; }
+  canvas#chart { width: 100%; height: 220px; background: #0e1420; border: 1px solid var(--line); border-radius: 10px; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 1px; padding: 3px 10px;
+    border-radius: 999px; background: rgba(255,176,32,.18); color: var(--warn); margin-left: 8px; }
+  .order { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0 0; }
+  .chip { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: #0e1420; font-weight: 600; }
+  .chip.now { border-color: var(--ok); color: var(--ok); }
+  .chip.done { color: var(--muted); text-decoration: line-through; }
+  .big { font-size: 20px; }
+  .tlx { background: rgba(77,163,255,.1); border: 1px solid rgba(77,163,255,.35); border-radius: 10px; padding: 12px 14px; margin: 12px 0; }
+  .q { margin: 14px 0; }
+  .q .qt { font-weight: 600; margin-bottom: 2px; }
+  .q .qd { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .scale { display: grid; grid-template-columns: repeat(21, 1fr); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .scale button { padding: 0; height: 30px; border-radius: 0; background: #0e1420; border-right: 1px solid var(--line);
+    font-size: 0; position: relative; }
+  .scale button:nth-child(2n+1)::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 1px; height: 8px; background: var(--muted); }
+  .scale button:nth-child(11)::after { height: 14px; }
+  .scale button:last-child { border-right: 0; }
+  .scale button.sel { background: var(--vis); }
+  .anchors { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .opts { display: flex; gap: 10px; flex-wrap: wrap; }
+  .opt { padding: 9px 16px; border-radius: 8px; border: 1px solid var(--line); background: #0e1420; color: var(--ink); font-weight: 600; font-size: 15px; }
+  .opt.sel { border-color: var(--ok); color: var(--ok); background: rgba(61,220,151,.1); }
+  textarea { width: 100%; min-height: 70px; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: #0e1420; color: var(--ink); font-size: 15px; font-family: inherit; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .warnline { color: var(--warn); font-size: 13px; margin-top: 8px; min-height: 18px; }
+  #backupArea table { font-size: 13px; }
+  #backupArea button { padding: 5px 10px; font-size: 13px; }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="progress"></div>
+
+<div id="hud">
+  <div class="pill"><span id="autopilot">● AUTOPILOT ENGAGED</span><span class="tag" id="practiceTag" style="display:none">PRACTICE</span></div>
+  <div class="pill" id="blockInfo">Block 1/3</div>
+  <div class="pill">Safety score <b id="score">100</b> · Streak <b id="streak">0</b></div>
+  <div class="pill"><span id="timeLabel">Time left</span> <b id="timeLeft">5:00</b></div>
+</div>
+
+<div id="tor"><div id="torBox">
+  <div id="torTitle">⚠ TAKE OVER</div>
+  <div id="torCounter">0</div>
+  <div id="torHint">Press SPACE / tap to grab the wheel</div>
+</div></div>
+
+<div id="feedback"><div id="fbBig"></div><div id="fbSmall"></div></div>
+<div id="touchZone"></div>
+
+<!-- Start screen -->
+<div class="screen on" id="startScreen"><div class="card">
+  <h1>Take<span>over!</span></h1>
+  <p class="sub">A driving-themed Psychomotor Vigilance Test (PVT) comparing visual, auditory and audiovisual takeover requests.</p>
+  <p>You are the safety driver of a self-driving car. The autopilot is in control, but at <b>random moments</b>
+    it will issue a <b>TAKEOVER REQUEST</b>. Press <kbd>Space</kbd> (or tap anywhere) <b>as fast as you can</b> when it appears.
+    Do not press before the request (false start). Responses slower than 500 ms are lapses.</p>
+  <div class="grid">
+    <div><label for="pid">Participant ID (P01, P02, …)</label><input id="pid" value="P01"></div>
+    <div><label for="session">Session type</label>
+      <select id="session">
+        <option value="experiment" selected>Experiment: 3 counterbalanced blocks</option>
+        <option value="mixed">Demo: 1 block, mixed modalities</option>
+        <option value="visual">Demo: 1 block, visual only</option>
+        <option value="audio">Demo: 1 block, auditory only</option>
+        <option value="av">Demo: 1 block, audiovisual</option>
+      </select></div>
+    <div><label for="dur">Block duration (s)</label><input id="dur" type="number" min="20" value="300"></div>
+    <div><label for="nPractice">Practice requests per block</label><input id="nPractice" type="number" min="0" value="5"></div>
+    <div><label for="isiMin">Random delay (ms): min / max</label>
+      <div style="display:flex;gap:8px"><input id="isiMin" type="number" value="2000"><input id="isiMax" type="number" value="10000"></div></div>
+  </div>
+  <div><label>Block order for this participant</label><div class="order" id="orderPreview"></div></div>
+  <p class="note">Use the same computer and wired headphones for every participant. Sit comfortably with one finger on the space bar.</p>
+  <div class="row"><button class="primary" id="startBtn">Start</button></div>
+  <div id="backupArea"></div>
+</div></div>
+
+
+<!-- Between-block screen: intro, practice done, rest + NASA-TLX -->
+<div class="screen" id="blockScreen"><div class="card">
+  <h1 id="bsTitle"></h1>
+  <div class="order" id="bsOrder"></div>
+  <div id="bsTlx" class="tlx" style="display:none"></div>
+  <div id="bsForm"></div>
+  <div class="warnline" id="bsWarn"></div>
+  <p class="big" id="bsText"></p>
+  <p class="note" id="bsNote"></p>
+  <div class="row"><button class="primary" id="bsBtn"></button></div>
+</div></div>
+
+<!-- Summary screen -->
+<div class="screen" id="summaryScreen"><div class="card">
+  <h1>Session report</h1>
+  <p class="sub" id="sumSub"></p>
+
+  <h2>PVT metrics by takeover modality</h2>
+  <table id="metricsTable"></table>
+
+  <h2>NASA-TLX workload by block (0–100, higher = more workload)</h2>
+  <table id="tlxTable"></table>
+  <p class="note" id="prefNote"></p>
+
+  <h2>Reaction time across the session</h2>
+  <canvas id="chart"></canvas>
+  <div class="legend">
+    <span><i class="dot" style="background:var(--vis)"></i>Visual</span>
+    <span><i class="dot" style="background:var(--aud)"></i>Auditory</span>
+    <span><i class="dot" style="background:var(--av)"></i>Audiovisual</span>
+    <span><i class="dot" style="background:var(--bad)"></i>False start</span>
+    <span>dashed line = 500 ms lapse threshold · grey lines = block boundaries</span>
+  </div>
+  <p class="note">Formal trials only (practice excluded). 1/RT = 1000 / RT(ms), in 1/s. Lapse = RT ≥ 500 ms or no response within 10 s (miss).
+    False start = press before the request or RT &lt; 100 ms. Lapse rate and False RT use valid stimuli as denominator.
+    Lapses transformed as √x + √(x+1).</p>
+
+  <div class="row">
+    <button class="primary" id="csvBtn">Download trial log (CSV)</button>
+    <button class="primary" id="qBtn">Download questionnaires (CSV)</button>
+    <button class="ghost" id="againBtn">New participant</button>
+  </div>
+</div></div>
+
+<script>
+"use strict";
+/* ============================================================
+   Configuration
+   ============================================================ */
+const FALSE_START_MS = 100;   // RT < 100 ms = false start (anticipation)
+const LAPSE_MS = 500;         // RT >= 500 ms = lapse
+const TIMEOUT_MS = 10000;     // no response within 10 s = miss (also counted as a lapse)
+const FEEDBACK_MS = 1000;     // feedback shown after each response
+
+// Complete counterbalancing: all 3! = 6 orders. P01 -> order 1, ..., P06 -> order 6, P07 -> order 1, ...
+const ORDERS = [
+  ["visual", "audio", "av"], ["visual", "av", "audio"], ["audio", "visual", "av"],
+  ["audio", "av", "visual"], ["av", "visual", "audio"], ["av", "audio", "visual"]
+];
+const NAME = { visual: "Visual", audio: "Auditory", av: "Audiovisual", mixed: "Mixed" };
+
+const $ = id => document.getElementById(id);
+const cfg = { pid: "P01", session: "experiment", blockMs: 300000, nPractice: 5, isiMin: 2000, isiMax: 10000, orderIdx: 0 };
+
+/* ============================================================
+   Session state
+   ============================================================ */
+let state = "idle";            // idle | wait | stim | feedback | pause | done
+let phase = "formal";          // practice | formal
+let blocks = [], blockIdx = 0;
+let trials = [];               // full log (practice + formal)
+let blockStart = 0, practiceDone = 0, trialInBlock = 0;
+let isiTimer = null, fbTimer = null;
+let isiStart = 0, isiPlanned = 0;
+let onsetPending = false, onset = 0;
+let current = null;
+let modalityBag = [];
+let score = 100, streak = 0;
+let audioCtx = null, alarm = null;
+let laneOffset = 0, laneTarget = 0, shake = 0;
+let quest = { tlx: [], post: {} };   // questionnaire answers
+let sessionStamp = "";                         // used in file names and the backup key
+
+/* ============================================================
+   Questionnaires: NASA-TLX (raw, unweighted), pre-session state, modality preference
+   ============================================================ */
+const TLX = [
+  { key: "mental", name: "Mental Demand", zh: "心智需求", q: "How mentally demanding was the task?", qzh: "這項任務在心智上的要求有多高？", lo: "Very Low 非常低", hi: "Very High 非常高" },
+  { key: "physical", name: "Physical Demand", zh: "身體需求", q: "How physically demanding was the task?", qzh: "這項任務在身體上的要求有多高？", lo: "Very Low 非常低", hi: "Very High 非常高" },
+  { key: "temporal", name: "Temporal Demand", zh: "時間需求", q: "How hurried or rushed was the pace of the task?", qzh: "任務的步調讓您感到多匆忙或緊迫？", lo: "Very Low 非常低", hi: "Very High 非常高" },
+  { key: "performance", name: "Performance", zh: "績效表現", q: "How successful were you in accomplishing what you were asked to do?", qzh: "您覺得自己完成被要求的任務有多成功？", lo: "Perfect 完美", hi: "Failure 失敗" },
+  { key: "effort", name: "Effort", zh: "努力程度", q: "How hard did you have to work to accomplish your level of performance?", qzh: "為了達到您的表現水準，您必須付出多少努力？", lo: "Very Low 非常低", hi: "Very High 非常高" },
+  { key: "frustration", name: "Frustration", zh: "挫折程度", q: "How insecure, discouraged, irritated, stressed, and annoyed were you?", qzh: "您感到多不安、氣餒、煩躁、有壓力或惱怒？", lo: "Very Low 非常低", hi: "Very High 非常高" }
+];
+const POST_MOD = [["visual", "A. Visual（視覺提示）"], ["audio", "B. Auditory（聽覺提示）"], ["av", "C. Audiovisual（視聽雙模態提示）"]];
+const POST_Q = [
+  { key: "q1_attention", en: "Q1. Which takeover request modality was most effective at capturing your attention?", zh: "哪一種接管提示方式最能吸引您的注意力？",
+    options: [...POST_MOD, ["no_difference", "D. No noticeable difference（無明顯差異）"]] },
+  { key: "q2_urgency", en: "Q2. Which takeover request modality conveyed the strongest sense of urgency?", zh: "哪一種接管提示方式最能讓您感受到急迫性？",
+    options: [...POST_MOD, ["no_difference", "D. No noticeable difference（無明顯差異）"]] },
+  { key: "q3_annoying", en: "Q3. Which takeover request modality did you find most annoying?", zh: "哪一種接管提示方式最讓您感到煩擾？",
+    options: [...POST_MOD, ["no_difference", "D. No noticeable difference（無明顯差異）"]] },
+  { key: "q4_fastest", en: "Q4. Which takeover request modality helped you respond most quickly?", zh: "哪一種接管提示方式最能幫助您快速做出反應？",
+    options: [...POST_MOD, ["no_difference", "D. No noticeable difference（無明顯差異）"]] },
+  { key: "q5_preferred", en: "Q5. Overall, which takeover request modality did you prefer?", zh: "整體而言，您最偏好哪一種接管提示方式？",
+    options: [...POST_MOD, ["no_preference", "D. No specific preference（無特定偏好）"]] }
+];
+const Q6 = [["easier_to_notice", "A. It was easier to notice.（較容易察覺）"], ["respond_faster", "B. It helped me respond more quickly.（能幫助我更快速地做出反應）"],
+  ["stronger_urgency", "C. It conveyed a stronger sense of urgency.（能傳達較強烈的急迫感）"], ["less_annoying", "D. It was less annoying.（較不令人感到煩擾）"],
+  ["more_comfortable", "E. It was more comfortable.（使用時感覺較為舒適）"], ["other", "F. Other (please specify).（其他，請說明）"]];
+const ZH = { visual: "視覺提示", audio: "聽覺提示", av: "視聽雙模態提示", mixed: "混合" };
+
+// A row of 21 cells (0, 5, ..., 100), as on the NASA-TLX paper form. No default value, to avoid anchoring.
+function scaleHTML(key) {
+  return `<div class="scale" data-key="${key}">` +
+    Array.from({ length: 21 }, (_, i) => `<button type="button" data-v="${i * 5}" aria-label="${i * 5}"></button>`).join("") + `</div>`;
+}
+function optsHTML(key, options) {
+  return `<div class="opts" data-key="${key}">` + options.map(([v, label]) => `<button type="button" class="opt" data-v="${v}">${label}</button>`).join("") + `</div>`;
+}
+// Wire up clickable scales/options inside a form; answers go into obj; onChange re-checks completeness.
+function wireForm(root, obj, onChange) {
+  root.querySelectorAll(".scale, .opts").forEach(group => {
+    group.querySelectorAll("button").forEach(b => {
+      b.addEventListener("mousedown", e => e.preventDefault());
+      b.addEventListener("click", () => {
+        if (group.dataset.multi) {                   // multi-select (Q6): toggle
+          b.classList.toggle("sel");
+          obj[group.dataset.key] = [...group.querySelectorAll("button.sel")].map(x => x.dataset.v);
+          onChange(); return;
+        }
+        group.querySelectorAll("button").forEach(x => x.classList.remove("sel"));
+        b.classList.add("sel");                      // single choice: highlight the chosen one only
+        obj[group.dataset.key] = group.classList.contains("scale") ? Number(b.dataset.v) : b.dataset.v;
+        onChange();
+      });
+    });
+  });
+  root.querySelectorAll("input, textarea").forEach(el => el.addEventListener("input", () => { obj[el.dataset.key] = el.value; onChange(); }));
+}
+
+
+/* ============================================================
+   Backup: every block end and the session end are saved in this browser (localStorage),
+   so an accidental refresh or tab close does not lose data. Recover from the start screen.
+   ============================================================ */
+const BK = "takeover_backup_";
+function saveBackup() {
+  try {
+    localStorage.setItem(BK + cfg.pid + "_" + sessionStamp,
+      JSON.stringify({ cfg, blocks, trials, quest, savedAt: new Date().toISOString() }));
+  } catch (e) { /* storage unavailable: the downloads remain the primary copy */ }
+}
+function listBackups() {
+  try {
+    return Object.keys(localStorage).filter(k => k.startsWith(BK)).sort().reverse()
+      .map(k => { try { return { key: k, ...JSON.parse(localStorage.getItem(k)) }; } catch (e) { return null; } }).filter(Boolean);
+  } catch (e) { return []; }
+}
+function renderBackups() {
+  const list = listBackups(), el = $("backupArea");
+  if (!list.length) { el.innerHTML = ""; return; }
+  el.innerHTML = `<h2>Saved sessions in this browser (backup)</h2>
+    <table><tr><th>Participant</th><th>Saved at</th><th>Formal trials</th><th>NASA-TLX</th><th></th></tr>` +
+    list.map((b, i) => `<tr><td>${b.cfg.pid}</td><td>${b.savedAt.slice(0, 19).replace("T", " ")}</td>
+      <td class="num">${b.trials.filter(t => t.phase === "formal").length}</td><td class="num">${(b.quest.tlx || []).length}/3</td>
+      <td><button class="ghost" data-i="${i}" data-w="t">Trials CSV</button> <button class="ghost" data-i="${i}" data-w="q">Questionnaire CSV</button></td></tr>`).join("") +
+    `</table><div class="row"><button class="ghost" id="clearBk">Delete all backups</button></div>`;
+  el.querySelectorAll("button[data-i]").forEach(btn => btn.addEventListener("click", () => {
+    const b = list[Number(btn.dataset.i)], stamp = b.key.slice(BK.length + b.cfg.pid.length + 1);
+    if (btn.dataset.w === "t") download(`takeover_${b.cfg.pid}_${stamp}_trials.csv`, trialsCSV(b.trials));
+    else download(`takeover_${b.cfg.pid}_${stamp}_questionnaire.csv`, questCSV(b.quest, b.cfg, b.blocks));
+  }));
+  $("clearBk").addEventListener("click", () => {
+    if (!$("clearBk").dataset.armed) { $("clearBk").dataset.armed = "1"; $("clearBk").textContent = "Click again to confirm"; return; }
+    try { list.forEach(b => localStorage.removeItem(b.key)); } catch (e) {}
+    renderBackups();
+  });
+}
+
+function orderIndexFor(pid) {
+  const n = parseInt((pid.match(/\d+/) || ["1"])[0], 10);
+  return ((Math.max(1, n) - 1) % 6);
+}
+function chips(el, list, nowIdx) {
+  el.innerHTML = list.map((m, i) =>
+    `<span class="chip ${i === nowIdx ? "now" : i < nowIdx ? "done" : ""}">${i + 1}. ${NAME[m]}</span>`).join("<span>→</span>");
+}
+function updatePreview() {
+  const s = $("session").value, pid = $("pid").value.trim() || "P01";
+  if (s === "experiment") chips($("orderPreview"), ORDERS[orderIndexFor(pid)], -1);
+  else chips($("orderPreview"), [s], -1);
+}
+$("pid").addEventListener("input", updatePreview);
+$("session").addEventListener("change", updatePreview);
+updatePreview();
+
+/* ============================================================
+   Audio: takeover alarm (Web Audio, created on the start click)
+   ============================================================ */
+function initAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+}
+function audioLatencyMs() {
+  if (!audioCtx) return "";
+  return Math.round(((audioCtx.outputLatency || 0) + (audioCtx.baseLatency || 0)) * 1000 * 10) / 10;
+}
+function startAlarm() {
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+  const lfo = audioCtx.createOscillator(), lfoGain = audioCtx.createGain();
+  osc.type = "square"; osc.frequency.value = 1000;
+  lfo.type = "square"; lfo.frequency.value = 8;        // pulsing alarm
+  gain.gain.value = 0.12; lfoGain.gain.value = 0.12;
+  lfo.connect(lfoGain).connect(gain.gain);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(t); lfo.start(t);
+  alarm = { osc, lfo };
+}
+function stopAlarm() {
+  if (!alarm) return;
+  try { alarm.osc.stop(); alarm.lfo.stop(); } catch (e) {}
+  alarm = null;
+}
+
+/* ============================================================
+   Block flow: intro -> practice -> formal block -> rest (NASA-TLX) -> next block
+   ============================================================ */
+function blockModality() { return blocks[blockIdx]; }
+
+function showBlockScreen(kind) {
+  state = "pause";
+  hideDriving();
+  const mod = blockModality(), n = blocks.length, k = blockIdx + 1;
+  $("bsTlx").style.display = "none";
+  $("bsForm").innerHTML = ""; $("bsWarn").textContent = ""; $("bsBtn").disabled = false;
+  chips($("bsOrder"), blocks, kind === "rest" ? blockIdx + 1 : blockIdx);
+  if (kind === "intro") {
+    $("bsTitle").textContent = `Block ${k} of ${n}: ${NAME[mod]} takeover requests`;
+    $("bsText").textContent = mod === "audio" ? "In this block, takeover requests are an ALARM SOUND only."
+      : mod === "visual" ? "In this block, takeover requests are a RED VISUAL ALERT only."
+      : mod === "av" ? "In this block, takeover requests are a RED VISUAL ALERT together with an ALARM SOUND."
+      : "In this block, takeover requests can be visual, auditory or both.";
+    $("bsNote").textContent = cfg.nPractice > 0 ? `You will first do ${cfg.nPractice} practice requests (not recorded for analysis).`
+      : "The block starts when you click the button.";
+    $("bsBtn").textContent = cfg.nPractice > 0 ? "Start practice" : "Start block";
+    $("bsBtn").onclick = () => cfg.nPractice > 0 ? beginPhase("practice") : beginPhase("formal");
+  } else if (kind === "practiceDone") {
+    $("bsTitle").textContent = "Practice complete";
+    $("bsText").textContent = `The formal ${Math.round(cfg.blockMs / 60000 * 10) / 10}-minute block with ${NAME[mod].toLowerCase()} takeover requests starts now.`;
+    $("bsNote").textContent = "Keep your finger on the space bar and watch the road.";
+    $("bsBtn").textContent = "Start block";
+    $("bsBtn").onclick = () => beginPhase("formal");
+  } else if (kind === "rest") {
+    $("bsTitle").textContent = `Block ${k} of ${n} complete`;
+    $("bsTlx").style.display = "block";
+    $("bsTlx").innerHTML = `<b>NASA-TLX:</b> rate the block you just finished (<b>${NAME[mod]}</b> takeover requests).
+      Click one cell on each scale. Note that <b>Performance</b> runs from Perfect (left) to Failure (right).<br>
+      請針對剛完成的區塊（<b>${ZH[mod]}</b>）評分，每個量表點選一格。注意：<b>績效表現</b>的左端為「完美」、右端為「失敗」。`;
+    const ans = {};
+    $("bsForm").innerHTML = TLX.map((t, i) => `<div class="q"><div class="qt">${i + 1}. ${t.name}｜${t.zh}</div><div class="qd">${t.q}<br>${t.qzh}</div>
+      ${scaleHTML(t.key)}<div class="anchors"><span>${t.lo}</span><span>${t.hi}</span></div></div>`).join("");
+    const last = blockIdx === n - 1;
+    const check = () => {
+      const missing = TLX.filter(t => ans[t.key] === undefined).length;
+      $("bsBtn").disabled = missing > 0;
+      $("bsWarn").textContent = missing ? `${missing} scale(s) left to answer. 尚有 ${missing} 題未作答。` : "";
+    };
+    wireForm($("bsForm"), ans, check); check();
+    $("bsText").textContent = last ? "This was the last block. 這是最後一個區塊。" : "Take a short rest before the next block. 請稍作休息再進行下一個區塊。";
+    $("bsNote").textContent = last ? "A short final questionnaire follows. 接下來還有一份簡短的整體問卷。"
+      : `Next: ${NAME[blocks[blockIdx + 1]]} takeover requests. 下一個區塊：${ZH[blocks[blockIdx + 1]]}。`;
+    $("bsBtn").textContent = last ? "Continue 繼續" : "Continue to next block 進入下一個區塊";
+    $("bsBtn").onclick = () => {
+      if ($("bsBtn").disabled) return;
+      const raw = TLX.reduce((s, t) => s + ans[t.key], 0) / TLX.length;
+      quest.tlx.push({ block: blockIdx + 1, condition: mod, ...ans, raw_tlx: Math.round(raw * 100) / 100 });
+      saveBackup();
+      if (!last) { blockIdx++; showBlockScreen("intro"); }
+      else if (cfg.session === "experiment") showBlockScreen("post");
+      else endSession();
+    };
+  } else if (kind === "post") {
+    $("bsTitle").textContent = "Post-Experiment Preference Questionnaire｜實驗後整體偏好問卷";
+    chips($("bsOrder"), blocks, blocks.length);
+    quest.post = {};
+    $("bsTlx").style.display = "block";
+    $("bsTlx").innerHTML = `<b>Instructions｜填答說明</b><br>Please answer the following questions based on your experience with the three takeover request (TOR) modalities during the experiment. There are no right or wrong answers.<br>
+      請根據您在實驗中體驗三種接管請求（TOR）提示方式的實際感受回答以下問題。本問卷沒有標準答案，請依照個人感受填答。`;
+    $("bsForm").innerHTML = POST_Q.map(q => `<div class="q" id="pq_${q.key}"><div class="qt">${q.en}</div><div class="qd">${q.zh}</div>
+        ${optsHTML(q.key, q.options)}</div>`).join("") + `
+      <div class="q" id="pq_q6"><div class="qt">Q6. Why did you prefer the takeover request modality selected in Q5? (Select all that apply.)</div>
+        <div class="qd">您偏好第五題所選擇的接管提示方式，其原因為何？（可複選）</div>
+        <div class="opts" data-key="q6_reasons" data-multi="1">${Q6.map(([v, l]) => `<button type="button" class="opt" data-v="${v}">${l}</button>`).join("")}</div>
+        <input type="text" data-key="q6_other" id="q6other" placeholder="Please specify｜請說明" style="margin-top:8px; display:none">
+        <div class="qd" style="margin-top:6px"><i>If you selected "No specific preference" in Q5, please skip Q6.｜若您在第五題選擇「無特定偏好」，請跳過第六題。</i></div></div>`;
+    const check = () => {
+      const p = quest.post, skip6 = p.q5_preferred === "no_preference";
+      const q6 = $("pq_q6");
+      q6.style.opacity = skip6 ? 0.35 : 1;
+      q6.querySelectorAll("button, input").forEach(x => x.disabled = skip6);
+      if (skip6) { p.q6_reasons = []; p.q6_other = ""; q6.querySelectorAll(".opt").forEach(x => x.classList.remove("sel")); $("q6other").value = ""; }
+      const other = (p.q6_reasons || []).includes("other");
+      $("q6other").style.display = other && !skip6 ? "block" : "none";
+      const missing = POST_Q.filter(q => !p[q.key]).map(q => [q.key.slice(0, 2).toUpperCase(), "第" + q.key[1] + "題"]);
+      if (!skip6 && !(p.q6_reasons || []).length) missing.push(["Q6", "第6題"]);
+      if (!skip6 && other && !(p.q6_other || "").trim()) missing.push(["Q6 Other (please specify)", "第6題「其他」說明"]);
+      $("bsBtn").disabled = missing.length > 0;
+      $("bsWarn").textContent = missing.length ? `Please answer: ${missing.map(m => m[0]).join(", ")}｜請完成：${missing.map(m => m[1]).join("、")}` : "";
+    };
+    wireForm($("bsForm"), quest.post, check); check();
+    $("bsText").textContent = ""; $("bsNote").textContent = "";
+    $("bsBtn").textContent = "Finish session 完成實驗";
+    $("bsBtn").onclick = () => { if (!$("bsBtn").disabled) endSession(); };
+  }
+  $("blockScreen").classList.add("on");
+}
+
+function beginPhase(p) {
+  phase = p;
+  $("blockScreen").classList.remove("on");
+  showDriving();
+  practiceDone = 0;
+  if (p === "formal") { blockStart = performance.now(); trialInBlock = 0; }
+  $("practiceTag").style.display = p === "practice" ? "inline-block" : "none";
+  $("blockInfo").textContent = `Block ${blockIdx + 1}/${blocks.length} · ${NAME[blockModality()]}`;
+  $("timeLabel").textContent = p === "practice" ? "Practice" : "Time left";
+  startWait();
+}
+
+function showDriving() {
+  $("hud").classList.add("on"); $("touchZone").classList.add("on");
+  $("progress").style.display = "block";
+}
+function hideDriving() {
+  clearTimeout(isiTimer); clearTimeout(fbTimer); stopAlarm(); onsetPending = false;
+  $("tor").classList.remove("on"); $("feedback").classList.remove("on");
+  $("hud").classList.remove("on"); $("touchZone").classList.remove("on");
+  $("progress").style.display = "none";
+}
+
+/* ============================================================
+   Trial flow
+   ============================================================ */
+function nextModality() {
+  const mod = blockModality();
+  if (mod !== "mixed") return mod;
+  if (modalityBag.length === 0) {
+    modalityBag = ["visual", "audio", "av"];
+    for (let i = modalityBag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [modalityBag[i], modalityBag[j]] = [modalityBag[j], modalityBag[i]];
+    }
+  }
+  return modalityBag.pop();
+}
+
+function startWait() {
+  if (phase === "practice" && practiceDone >= cfg.nPractice) return showBlockScreen("practiceDone");
+  if (phase === "formal" && performance.now() - blockStart >= cfg.blockMs) return showBlockScreen("rest");
+  state = "wait";
+  $("autopilot").textContent = "● AUTOPILOT ENGAGED";
+  $("autopilot").style.color = "var(--ok)";
+  isiPlanned = cfg.isiMin + Math.random() * (cfg.isiMax - cfg.isiMin);   // uniform random ISI
+  isiStart = performance.now();
+  current = { modality: nextModality(), isi: Math.round(isiPlanned) };
+  isiTimer = setTimeout(() => { onsetPending = true; }, isiPlanned);    // onset drawn on next frame
+}
+
+function presentStimulus(now) {
+  // Called inside requestAnimationFrame: the stimulus and its timestamp share the same frame.
+  onsetPending = false;
+  state = "stim";
+  onset = now;
+  if (current.modality !== "audio") $("tor").classList.add("on");
+  if (current.modality !== "visual") startAlarm();
+  $("autopilot").textContent = "● TAKEOVER REQUESTED";
+  $("autopilot").style.color = "var(--bad)";
+  current.timeout = setTimeout(() => respond(onset + TIMEOUT_MS, true), TIMEOUT_MS);
+}
+
+function respond(t, isTimeout = false) {
+  const tagP = phase === "practice" ? " (practice)" : "";
+  if (state === "wait") {                       // pressed before any request = false start
+    clearTimeout(isiTimer);
+    onsetPending = false;
+    logTrial({ type: "false_start", rt: Math.round(t - isiStart - isiPlanned), note: "pressed before request" });
+    score = Math.max(0, score - 5); streak = 0;
+    showFeedback("Too early!", "False start: wait for the request" + tagP, "var(--bad)");
+    return;
+  }
+  if (state !== "stim") return;
+  clearTimeout(current.timeout);
+  stopAlarm();
+  $("tor").classList.remove("on");
+  const rt = t - onset;
+  if (phase === "practice") practiceDone++;
+  if (isTimeout) {
+    logTrial({ type: "miss", rt: "", note: "no response within 10 s" });
+    score = Math.max(0, score - 10); streak = 0; laneTarget = 1; shake = 1;
+    showFeedback("NO RESPONSE", "Lane departure!" + tagP, "var(--bad)");
+  } else if (rt < FALSE_START_MS) {
+    logTrial({ type: "false_start", rt: Math.round(rt), note: "anticipation (<100 ms)" });
+    score = Math.max(0, score - 5); streak = 0;
+    showFeedback(Math.round(rt) + " ms", "Too fast to be real: counted as a false start" + tagP, "var(--bad)");
+  } else if (rt >= LAPSE_MS) {
+    logTrial({ type: "lapse", rt: Math.round(rt) });
+    score = Math.max(0, score - 10); streak = 0; laneTarget = 0.8; shake = 0.7;
+    showFeedback(Math.round(rt) + " ms", "Lapse: the car drifted out of lane" + tagP, "var(--warn)");
+  } else {
+    logTrial({ type: "valid", rt: Math.round(rt) });
+    streak++;
+    if (rt < 300) score = Math.min(100, score + 1);
+    showFeedback(Math.round(rt) + " ms", (streak >= 3 ? `Safe takeover · streak ×${streak}` : "Safe takeover") + tagP, "var(--ok)");
+  }
+}
+
+function logTrial(extra) {
+  if (phase === "formal") trialInBlock++;
+  trials.push({
+    participant: cfg.pid,
+    order_id: cfg.session === "experiment" ? cfg.orderIdx + 1 : "",
+    block: blockIdx + 1,
+    block_condition: blockModality(),
+    phase,
+    trial_in_block: phase === "formal" ? trialInBlock : "",
+    modality: current.modality,
+    isi_ms: current.isi,
+    block_time_ms: phase === "formal" ? Math.round(performance.now() - blockStart) : "",
+    audio_latency_ms: current.modality !== "visual" ? audioLatencyMs() : "",
+    ...extra
+  });
+}
+
+function showFeedback(big, small, color) {
+  state = "feedback";
+  $("autopilot").textContent = "● DRIVER IN CONTROL";
+  $("autopilot").style.color = "var(--warn)";
+  $("fbBig").textContent = big; $("fbBig").style.color = color;
+  $("fbSmall").textContent = small;
+  $("feedback").classList.add("on");
+  $("score").textContent = score; $("streak").textContent = streak;
+  fbTimer = setTimeout(() => {
+    $("feedback").classList.remove("on");
+    laneTarget = 0;
+    startWait();
+  }, FEEDBACK_MS);
+}
+
+/* ============================================================
+   Input: space bar or tap anywhere (whole screen = target, movement time ≈ 0).
+   event.timeStamp shares the performance.now() clock in modern browsers.
+   ============================================================ */
+document.addEventListener("keydown", e => {
+  if (e.code !== "Space") return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;   // typing a space in a form field is fine
+  if (state === "wait" || state === "stim" || state === "feedback" || state === "pause") e.preventDefault();
+  if (e.repeat) return;
+  if (state === "wait" || state === "stim") respond(e.timeStamp);
+}, true);
+// A space press must never click a button between blocks (it would skip the NASA-TLX screen)
+document.addEventListener("keyup", e => { if (e.code === "Space" && e.target.tagName === "BUTTON") e.preventDefault(); }, true);
+document.addEventListener("keydown", e => { if ((e.code === "Space" || e.code === "Enter") && e.target.tagName === "BUTTON" && state !== "idle") e.preventDefault(); }, true);
+document.querySelectorAll("button").forEach(b => b.addEventListener("mousedown", e => e.preventDefault()));
+$("touchZone").addEventListener("pointerdown", e => {
+  if (state === "wait" || state === "stim") { e.preventDefault(); respond(e.timeStamp); }
+});
+
+/* ============================================================
+   Session start / end
+   ============================================================ */
+$("startBtn").addEventListener("click", () => {
+  cfg.pid = $("pid").value.trim() || "P01";
+  cfg.session = $("session").value;
+  cfg.blockMs = Math.max(20, Number($("dur").value) || 300) * 1000;
+  cfg.nPractice = Math.max(0, Math.round(Number($("nPractice").value) || 0));
+  cfg.isiMin = Math.max(0, Number($("isiMin").value) || 2000);
+  cfg.isiMax = Math.max(cfg.isiMin + 1, Number($("isiMax").value) || 10000);
+  cfg.orderIdx = orderIndexFor(cfg.pid);
+  blocks = cfg.session === "experiment" ? [...ORDERS[cfg.orderIdx]] : [cfg.session];
+  blockIdx = 0;
+  initAudio();
+  trials = []; score = 100; streak = 0; modalityBag = [];
+  quest = { tlx: [], post: {} };
+  sessionStamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  $("score").textContent = score; $("streak").textContent = streak;
+  $("startScreen").classList.remove("on");
+  showBlockScreen("intro");
+});
+
+function endSession() {
+  state = "done";
+  hideDriving();
+  $("blockScreen").classList.remove("on");
+  saveBackup();
+  showSummary();
+  // Save both files automatically (the buttons on the report can download them again)
+  setTimeout(() => $("csvBtn").click(), 300);
+  setTimeout(() => $("qBtn").click(), 1200);
+}
+
+$("againBtn").addEventListener("click", () => {
+  $("summaryScreen").classList.remove("on");
+  $("startScreen").classList.add("on");
+  state = "idle";
+  renderBackups();
+});
+renderBackups();
+
+/* ============================================================
+   Metrics (lecture definitions; same as the Task 1 script)
+   ============================================================ */
+function mean(a) { return a.length ? a.reduce((s, x) => s + x, 0) / a.length : NaN; }
+function percentile(a, p) {                         // linear interpolation, same as numpy default
+  if (!a.length) return NaN;
+  const s = [...a].sort((x, y) => x - y), idx = (s.length - 1) * p / 100;
+  const lo = Math.floor(idx), hi = Math.ceil(idx);
+  return s[lo] + (s[hi] - s[lo]) * (idx - lo);
+}
+function computeMetrics(list) {
+  const fs = list.filter(t => t.type === "false_start").length;
+  const misses = list.filter(t => t.type === "miss").length;
+  const responded = list.filter(t => t.type === "valid" || t.type === "lapse");
+  const rts = responded.map(t => t.rt);
+  const lapses = list.filter(t => t.type === "lapse").length + misses;
+  const validStimuli = responded.length + misses;
+  const recip = rts.map(r => 1000 / r);
+  const sorted = [...rts].sort((a, b) => a - b);
+  const k = Math.max(1, Math.round(0.1 * sorted.length));
+  return {
+    total: list.length, valid: list.filter(t => t.type === "valid").length, falseStarts: fs, misses, lapses, validStimuli,
+    meanRecip: mean(recip),
+    meanRecip500: mean(rts.filter(r => r < LAPSE_MS).map(r => 1000 / r)),
+    variability: percentile(recip, 90) - percentile(recip, 10),
+    fastest10: mean(sorted.slice(0, k).map(r => 1000 / r)),
+    slowest10: mean(sorted.slice(-k).map(r => 1000 / r)),
+    lapsesT: Math.sqrt(lapses) + Math.sqrt(lapses + 1),
+    lapseRate: validStimuli ? 100 * lapses / validStimuli : NaN,
+    missRate: validStimuli ? 100 * misses / validStimuli : NaN,
+    falseRT: validStimuli ? 100 * fs / validStimuli : NaN,
+    meanRT: mean(rts), medianRT: percentile(rts, 50), k
+  };
+}
+const f3 = x => Number.isFinite(x) ? x.toFixed(3) : "–";
+const f1 = x => Number.isFinite(x) ? x.toFixed(1) : "–";
+const formal = () => trials.filter(t => t.phase === "formal");
+
+function showSummary() {
+  const conds = blocks;
+  const ms = conds.map((c, i) => computeMetrics(formal().filter(t => t.block === i + 1)));
+  $("sumSub").textContent = `Participant ${cfg.pid}` + (cfg.session === "experiment" ? ` · order ${cfg.orderIdx + 1}: ${conds.map(c => NAME[c]).join(" → ")}` : ` · ${NAME[conds[0]]}`) +
+    ` · ${Math.round(cfg.blockMs / 1000)} s per block · random delay ${cfg.isiMin}–${cfg.isiMax} ms`;
+  const rows = [
+    ["Median RT (ms)", m => f1(m.medianRT)],
+    ["1/RT (1/s)", m => f3(m.meanRecip)],
+    ["1/RT500 (1/s)", m => f3(m.meanRecip500)],
+    ["1/RT variability, P90–P10 (1/s)", m => f3(m.variability)],
+    ["Fastest 10% 1/RT (1/s)", m => f3(m.fastest10)],
+    ["Slowest 10% 1/RT (1/s)", m => f3(m.slowest10)],
+    ["Lapses, √x+√(x+1) (raw count)", m => `${f3(m.lapsesT)} (${m.lapses})`],
+    ["Lapse rate (%)", m => f1(m.lapseRate)],
+    ["Miss rate (%)", m => f1(m.missRate)],
+    ["False RT (%)", m => f1(m.falseRT)],
+    ["Valid stimuli / false starts", m => `${m.validStimuli} / ${m.falseStarts}`]
+  ];
+  $("metricsTable").innerHTML = `<tr><th>Metric</th>${conds.map((c, i) => `<th style="text-align:right">B${i + 1} · ${NAME[c]}</th>`).join("")}</tr>` +
+    rows.map(([name, fn]) => `<tr><td>${name}</td>${ms.map(m => `<td class="num">${fn(m)}</td>`).join("")}</tr>`).join("");
+  const tlxByBlock = conds.map((c, i) => quest.tlx.find(t => t.block === i + 1));
+  $("tlxTable").innerHTML = `<tr><th>Scale</th>${conds.map((c, i) => `<th style="text-align:right">B${i + 1} · ${NAME[c]}</th>`).join("")}</tr>` +
+    [...TLX.map(t => [t.name, r => r ? r[t.key] : "–"]), ["Raw TLX (mean of 6)", r => r ? r.raw_tlx.toFixed(1) : "–"]]
+      .map(([name, fn]) => `<tr><td>${name}</td>${tlxByBlock.map(r => `<td class="num">${fn(r)}</td>`).join("")}</tr>`).join("");
+  const pl = v => ({ visual: "Visual", audio: "Auditory", av: "Audiovisual", no_difference: "No noticeable difference", no_preference: "No specific preference" }[v] || "–");
+  const po = quest.post || {};
+  $("prefNote").innerHTML = po.q5_preferred ? `<b>Post-questionnaire:</b> attention: ${pl(po.q1_attention)} · urgency: ${pl(po.q2_urgency)} ·
+    most annoying: ${pl(po.q3_annoying)} · fastest: ${pl(po.q4_fastest)} · <b>preferred: ${pl(po.q5_preferred)}</b>` +
+    ((po.q6_reasons || []).length ? ` · reasons: ${po.q6_reasons.join(", ")}${po.q6_other ? ` (“${po.q6_other.replace(/</g, "&lt;")}”)` : ""}` : "") : "";
+  $("summaryScreen").classList.add("on");
+  drawChart();
+}
+
+function drawChart() {
+  const list = formal();
+  const c = $("chart"), dpr = window.devicePixelRatio || 1;
+  const W = c.clientWidth, H = c.clientHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr);
+  const L = 44, R = 12, T = 12, B = 26, maxRT = 1000;
+  const x = i => L + (list.length <= 1 ? 0 : i * (W - L - R) / (list.length - 1));
+  const y = rt => T + (1 - Math.min(rt, maxRT) / maxRT) * (H - T - B);
+  g.font = "11px system-ui"; g.fillStyle = "#8b97ab"; g.strokeStyle = "#243045";
+  for (let v = 0; v <= maxRT; v += 250) {
+    g.beginPath(); g.moveTo(L, y(v)); g.lineTo(W - R, y(v)); g.stroke();
+    g.fillText(v + (v === maxRT ? "+" : ""), 6, y(v) + 4);
+  }
+  g.fillText("trial →", W - 52, H - 8);
+  g.strokeStyle = "#5b6880";
+  list.forEach((t, i) => { if (i > 0 && t.block !== list[i - 1].block) { const px = (x(i) + x(i - 1)) / 2; g.beginPath(); g.moveTo(px, T); g.lineTo(px, H - B); g.stroke(); } });
+  g.setLineDash([5, 4]); g.strokeStyle = "#ff4d5e";
+  g.beginPath(); g.moveTo(L, y(LAPSE_MS)); g.lineTo(W - R, y(LAPSE_MS)); g.stroke(); g.setLineDash([]);
+  const col = { visual: "#4da3ff", audio: "#c08cff", av: "#ffb020" };
+  list.forEach((t, i) => {
+    if (t.type === "false_start") {
+      g.strokeStyle = "#ff4d5e"; g.lineWidth = 2; const px = x(i), py = H - B - 6;
+      g.beginPath(); g.moveTo(px - 4, py - 4); g.lineTo(px + 4, py + 4); g.moveTo(px + 4, py - 4); g.lineTo(px - 4, py + 4); g.stroke();
+      g.lineWidth = 1;
+    } else {
+      g.fillStyle = col[t.modality]; g.beginPath(); g.arc(x(i), y(t.type === "miss" ? maxRT : t.rt), 4, 0, Math.PI * 2); g.fill();
+    }
+  });
+}
+
+/* CSV export of the full trial log (practice rows included, marked by phase) */
+const csvCell = v => { const s = v === undefined || v === null ? "" : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+function trialsCSV(list) {
+  const cols = ["participant", "order_id", "block", "block_condition", "phase", "trial_in_block", "modality", "isi_ms",
+    "block_time_ms", "type", "rt", "audio_latency_ms", "note"];
+  return cols.join(",").replace(",rt,", ",rt_ms,") + "\n" + list.map(t => cols.map(k => csvCell(t[k])).join(",")).join("\n");
+}
+// Long format: one row per answer, easy to filter and pivot in Excel, R or Python
+function questCSV(q, c, blks) {
+  const rows = [["participant", "order_id", "order", "section", "block", "condition", "item", "value"]];
+  const base = [c.pid, c.session === "experiment" ? c.orderIdx + 1 : "", blks.map(b => NAME[b]).join(" > ")];
+  (q.tlx || []).forEach(t => [...TLX.map(x => x.key), "raw_tlx"].forEach(k => rows.push([...base, "nasa_tlx", t.block, t.condition, k, t[k]])));
+  const post = q.post || {};
+  if (post.q5_preferred) {
+    ["q1_attention", "q2_urgency", "q3_annoying", "q4_fastest", "q5_preferred"].forEach(k => rows.push([...base, "post", "", "", k, post[k]]));
+    rows.push([...base, "post", "", "", "q6_reasons", (post.q6_reasons || []).join(";")]);
+    Q6.forEach(([v]) => rows.push([...base, "post", "", "", "q6_" + v, (post.q6_reasons || []).includes(v) ? 1 : 0]));
+    rows.push([...base, "post", "", "", "q6_other_text", post.q6_other || ""]);
+  }
+  return rows.map(r => r.map(csvCell).join(",")).join("\n");
+}
+function download(name, text) {
+  const blob = new Blob(["\ufeff" + text], { type: "text/csv;charset=utf-8" });   // BOM so Excel shows Chinese text correctly
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+$("csvBtn").addEventListener("click", () => download(`takeover_${cfg.pid}_${sessionStamp}_trials.csv`, trialsCSV(trials)));
+$("qBtn").addEventListener("click", () => download(`takeover_${cfg.pid}_${sessionStamp}_questionnaire.csv`, questCSV(quest, cfg, blocks)));
+
+/* ============================================================
+   Driving scene (canvas) + frame loop. Stimulus onset happens here.
+   ============================================================ */
+const scene = $("scene"), ctx = scene.getContext("2d");
+function resize() { scene.width = innerWidth * (devicePixelRatio || 1); scene.height = innerHeight * (devicePixelRatio || 1); }
+addEventListener("resize", resize); resize();
+let roadPhase = 0, lastFrame = performance.now();
+
+function drawScene(now) {
+  const dpr = devicePixelRatio || 1, W = scene.width / dpr, H = scene.height / dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const dt = Math.min(50, now - lastFrame); lastFrame = now;
+  roadPhase = (roadPhase + dt * 0.0016) % 1;
+  laneOffset += (laneTarget - laneOffset) * 0.06;
+  shake *= 0.92;
+  const sx = (Math.random() - 0.5) * 14 * shake, horizon = H * 0.42;
+
+  const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+  sky.addColorStop(0, "#05070d"); sky.addColorStop(1, "#141c33");
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
+  ctx.fillStyle = "#070a10"; ctx.fillRect(0, horizon, W, H - horizon);
+
+  const cx = W / 2 - laneOffset * W * 0.22 + sx;
+  const roadTop = W * 0.02, roadBot = W * 0.9;
+  ctx.fillStyle = "#1a1f2b";
+  ctx.beginPath(); ctx.moveTo(cx - roadTop, horizon); ctx.lineTo(cx + roadTop, horizon);
+  ctx.lineTo(cx + roadBot / 2 + W * 0.1, H); ctx.lineTo(cx - roadBot / 2 - W * 0.1, H); ctx.closePath(); ctx.fill();
+
+  ctx.strokeStyle = "#c9cfdb"; ctx.lineWidth = 3;            // road edges
+  [-1, 1].forEach(s => { ctx.beginPath(); ctx.moveTo(cx + s * roadTop, horizon); ctx.lineTo(cx + s * (roadBot / 2 + W * 0.1), H); ctx.stroke(); });
+
+  for (let i = 0; i < 14; i++) {                               // moving lane dashes
+    const z1 = ((i + roadPhase) / 14), z2 = z1 + 0.035;
+    const p1 = z1 * z1, p2 = Math.min(1, z2 * z2);
+    const y1 = horizon + p1 * (H - horizon), y2 = horizon + p2 * (H - horizon);
+    [-1, 1].forEach(s => {
+      const xw1 = cx + s * (roadTop / 3 + p1 * roadBot / 6), xw2 = cx + s * (roadTop / 3 + p2 * roadBot / 6);
+      ctx.strokeStyle = "rgba(255, 214, 102, .75)"; ctx.lineWidth = 1 + p1 * 6;
+      ctx.beginPath(); ctx.moveTo(xw1, y1); ctx.lineTo(xw2, y2); ctx.stroke();
+    });
+  }
+  ctx.fillStyle = "#0d1018";                                   // car hood
+  ctx.beginPath(); ctx.moveTo(W * 0.18 + sx, H); ctx.quadraticCurveTo(W / 2 + sx, H * 0.8, W * 0.82 + sx, H); ctx.fill();
+
+  // Takeover counter, like the classic PVT millisecond counter
+  if (state === "stim" && current.modality !== "audio") $("torCounter").textContent = Math.round(now - onset);
+  if (state === "wait" || state === "stim" || state === "feedback") {
+    if (phase === "formal") {
+      const elapsed = now - blockStart, left = Math.max(0, cfg.blockMs - elapsed);
+      $("progress").style.width = (100 * Math.min(1, elapsed / cfg.blockMs)) + "%";
+      $("timeLeft").textContent = `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, "0")}`;
+    } else {
+      $("progress").style.width = (100 * Math.min(1, practiceDone / Math.max(1, cfg.nPractice))) + "%";
+      $("timeLeft").textContent = `${practiceDone}/${cfg.nPractice}`;
+    }
+  }
+}
+
+function frame(now) {
+  if (onsetPending && state === "wait") {
+    presentStimulus(performance.now());
+    $("torCounter").textContent = "0";
+  }
+  drawScene(now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+
+/* For automated testing only */
+window.__takeover = { get trials() { return trials; }, get state() { return state; }, get phase() { return phase; }, get blocks() { return blocks; }, get quest() { return quest; }, computeMetrics, cfg, trialsCSV, questCSV };
+</script>
+</body>
+</html>
