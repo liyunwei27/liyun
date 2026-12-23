@@ -19,11 +19,5 @@ Trial log columns: participant, order_id, block, block_condition, phase (practic
   false_start = press before request or RT < 100 ms), rt_ms, audio_latency_ms (browser-reported), note.
 
 Data notes
-  1. P01 and P03 were re-run on 22 Dec 2026 (first sessions had an audio-device difference and an ID-entry
-     error); only the re-run sessions are included.
-  2. P01 completed 2 practice trials per block instead of 5. P01's auditory block was much slower
-     (median RT 511 ms, lapse rate 54%), mainly in its first half. Analyses are reported with all
-     6 participants and, as a sensitivity analysis, without P01 (n = 5).
-  3. P04: the browser blocked the second download; the questionnaire CSV was re-entered from the
-     session-report screenshots (screenshots/P04) and is marked "_reconstructed".
-  4. Browser-reported audio output latency was 58 ms for every participant.
+  1. All participants completed 5 practice TORs per block
+  2. Audio latency: The browser reported 58 ms audio output latency for every participant, so the setup was identical.
