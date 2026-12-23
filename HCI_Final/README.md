@@ -4,8 +4,8 @@ Takeover! Final Project - Experimental Materials and Data
 Folders
   raw_data/      One folder per participant (P01-P06): trial log + questionnaire CSV exported by the
                  Takeover! prototype. all_trials.csv / all_questionnaires.csv = all participants merged.
-  screenshots/   Session-report screenshots taken at the end of each session.
-  stimuli/       takeover_index.html = the prototype used in the study (open in Chrome or Edge).
+  Screenshots of System/   Session-report screenshots taken at the end of each session.
+  Experimental stimuli/       Demo.html = the prototype used in the study (open in Chrome or Edge).
   analysis/      load.py -> analyze.py -> figures.py (Python 3, pandas, scipy, matplotlib),
                  results/ (metrics, descriptives, tests, questionnaire counts, stats_report.txt), figures/.
 
